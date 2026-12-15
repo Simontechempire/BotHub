@@ -8,6 +8,7 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const app = express();
 const production = process.env.NODE_ENV === 'production';
@@ -66,10 +67,14 @@ CREATE INDEX IF NOT EXISTS idx_bots_status ON bots(status);
 CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC);
 `);
 
-const secret = process.env.SESSION_SECRET;
-if (production && (!secret || secret.length < 32)) {
-  console.error('SESSION_SECRET must be set to a random value of at least 32 characters in production.');
-  process.exit(1);
+// Generate a secure fallback so the service can boot even if Render has no SESSION_SECRET.
+// Set SESSION_SECRET in Render for a stable secret across restarts.
+const configuredSecret = process.env.SESSION_SECRET;
+const secret = configuredSecret && configuredSecret.length >= 32
+  ? configuredSecret
+  : crypto.randomBytes(48).toString('hex');
+if (production && (!configuredSecret || configuredSecret.length < 32)) {
+  console.warn('SESSION_SECRET is not configured; using a temporary secure secret for this process. Set SESSION_SECRET in Render to keep sessions valid across restarts.');
 }
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
