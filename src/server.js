@@ -115,8 +115,13 @@ function botView(row, userId) {
 }
 app.get('/api/health', (req,res) => res.json({ status:'ok', service:'BotHub' }));
 app.get('/api/me', (req,res) => {
-  const u = req.session.userId && userById(req.session.userId);
+  let u = req.session.userId && userById(req.session.userId);
   if (!u || u.suspended) return res.json({ user:null });
+  // Promote the configured platform owner, including accounts created before OWNER_EMAIL was set.
+  if (OWNER_EMAIL && u.email.toLowerCase() === OWNER_EMAIL && u.role !== 'owner') {
+    db.prepare("UPDATE users SET role='owner' WHERE id=?").run(u.id);
+    u = userById(u.id);
+  }
   res.json({ user:publicUser(u), unread:db.prepare('SELECT count(*) n FROM notifications WHERE user_id=? AND read=0').get(u.id).n });
 });
 app.post('/api/register', rateLimit({windowMs:60*60*1000,limit:10}), async (req,res) => {
