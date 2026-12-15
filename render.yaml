@@ -12,3 +12,5 @@ services:
         value: 22.14.0
       - key: SESSION_SECRET
         sync: false
+      - key: OWNER_EMAIL
+        sync: false
