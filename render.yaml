@@ -9,6 +9,6 @@ services:
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
-        value: 22. x
+        value: 22.14.0
       - key: SESSION_SECRET
         sync: false
