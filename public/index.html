@@ -1,21 +1,27 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#080914"><meta name="description" content="Discover trusted community-listed bots, publish your projects and connect with developers on BotHub."><meta name="application-name" content="BotHub"><meta property="og:type" content="website"><meta property="og:title" content="BotHub — Discover bots. Build what’s next."><meta property="og:description" content="A premium marketplace and community for bot developers."><meta name="color-scheme" content="dark"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<title>BotHub — Bot Marketplace & Developer Community</title><link rel="stylesheet" href="/styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080b12">
+<meta name="description" content="BOTVERSE — a home for bots, developers and ideas.">
+<meta name="color-scheme" content="dark">
+<title>BOTVERSE — Bot Store & Developer Community</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<div class="ambient"></div>
-<header class="topbar"><a class="brand" href="#" data-page="home"><span class="brand-mark">B</span> Bot<span>Hub</span></a>
-<nav id="nav"><a href="#" data-page="home">Home</a><a href="#" data-page="store">Bot Store</a><a href="#" data-page="community">Community</a><a href="#" data-page="dashboard">Dashboard</a></nav>
-<div class="account" id="account"><button class="btn ghost" data-action="auth">Sign in</button><button class="btn primary" data-action="register">Create account</button></div>
-<button class="menu-toggle" id="menuToggle" aria-label="Open navigation">☰</button></header>
-<main id="app"><section class="hero"><div class="eyebrow">THE HOME FOR BOT BUILDERS</div><h1>Discover bots.<br><span>Build what’s next.</span></h1><p>Explore useful bots, share your projects and grow with a community of developers.</p><div class="hero-actions"><button class="btn primary large" data-page="store">Explore marketplace <b>↗</b></button><button class="btn secondary large" data-action="register">Join BotHub</button></div><div class="hero-note"><i></i> Developer-powered listings · Owner-reviewed submissions</div></section>
-<section class="stats-strip"><div><b id="statBots">—</b><span>Bot listings</span></div><div><b>Open</b><span>Developer community</span></div><div><b>Reviewed</b><span>Every public submission</span></div></section>
-<section class="section"><div class="section-head"><div><div class="eyebrow">DISCOVER</div><h2>Explore the ecosystem</h2></div><a href="#" data-page="store">Browse all bots ↗</a></div><div id="featured" class="bot-grid"><div class="empty">Loading marketplace…</div></div></section>
-<section class="join-banner"><div><div class="eyebrow">YOUR NEXT PROJECT STARTS HERE</div><h2>Built a bot? Put it on the map.</h2><p>Submit your project, reach new users and connect with other builders.</p></div><button class="btn primary" data-action="register">Start building <b>↗</b></button></section>
-</main>
-<div id="modalRoot"></div><footer><a class="brand" href="#" data-page="home"><span class="brand-mark">B</span> Bot<span>Hub</span></a><span>Discover. Build. Connect.</span><span>© <span id="year"></span> BotHub</span></footer>
+<div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+<header class="topbar">
+<a class="brand" href="#" data-page="home"><span class="brand-icon">B</span><span>BOT<span class="brand-accent">VERSE</span></span></a>
+<button class="mobile-menu" id="menuToggle" aria-label="Toggle menu">☰</button>
+<nav id="nav"><a href="#" data-page="home">Overview</a><a href="#" data-page="store">Explore bots</a><a href="#" data-page="community">Community</a><a href="#" data-page="dashboard">Dashboard</a></nav>
+<div class="account" id="account"><button class="btn btn-quiet" data-action="auth">Sign in</button><button class="btn btn-primary" data-action="register">Join BOTVERSE</button></div>
+</header>
+<main id="app"><div class="boot"><span class="loader"></span> Preparing BOTVERSE…</div></main>
+<div id="modalRoot"></div>
+<footer><a class="brand" href="#" data-page="home"><span class="brand-icon">B</span><span>BOT<span class="brand-accent">VERSE</span></span></a><span>One home for every bot.</span><span>© <span id="year"></span> BOTVERSE</span></footer>
 <script src="/app.js" defer></script>
 </body></html>
