@@ -326,3 +326,61 @@ footer{max-width:1240px;margin:0 auto;border-top:1px solid rgba(255,255,255,.07)
 .table-wrap td{vertical-align:middle}
 @media(max-width:900px){.workspace-panels{grid-template-columns:1fr}}
 @media(max-width:680px){.workspace-panels{grid-template-columns:1fr}.panel-pad{padding:15px}.activity-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.activity-metrics strong{font-size:18px}.shortcut-grid{grid-template-columns:1fr}.row-actions .btn{flex:1}.filter-pills{overflow-x:auto;flex-wrap:nowrap;padding-bottom:5px}.filter-pill{white-space:nowrap}.comment-form{flex-direction:column}.owner-layout .dash-side{border-color:#a78bfa3b}}
+
+
+/* BOTVERSE premium workspace refresh */
+.workspace-panels{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(240px,.75fr);gap:15px;margin-top:16px}
+.panel-pad{padding:20px;min-width:0}
+.panel-title{font:700 18px 'Space Grotesk',sans-serif;margin:12px 0 18px}
+.activity-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.activity-metrics>div{padding:13px 8px;background:rgba(255,255,255,.025);border:1px solid var(--line);border-radius:11px;min-width:0}
+.activity-metrics strong,.activity-metrics span{display:block}
+.activity-metrics strong{font:700 21px 'Space Grotesk',sans-serif}
+.activity-metrics span{font-size:9px;color:var(--muted);margin-top:4px}
+.filter-pills{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 17px}
+.filter-pill{border:1px solid var(--line);background:#101822;color:var(--muted);border-radius:20px;padding:9px 13px;font-size:10px;cursor:pointer}
+.filter-pill b{color:inherit;margin-left:4px}
+.filter-pill:hover,.filter-pill.active{border-color:rgba(165,243,107,.5);background:rgba(165,243,107,.08);color:var(--green)}
+.row-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px}
+.row-actions .btn{font-size:10px;padding:9px 12px}
+.bar-row{margin:15px 0}
+.bar-row>div:first-child{display:flex;justify-content:space-between;font-size:10px;color:#cbd6dc;margin-bottom:8px}
+.bar-row b{color:var(--muted)}
+.bar-track{height:8px;background:#202b35;border-radius:20px;overflow:hidden}
+.bar-track i{display:block;height:100%;border-radius:20px;background:var(--green)}
+.bar-track i.pending{background:#e9c47e}.bar-track i.rejected{background:#ff8995}
+.notification-item{display:flex;align-items:flex-start;gap:12px;padding:14px;border-bottom:1px solid var(--line)}
+.notification-item strong,.notification-item span{display:block}
+.notification-item strong{font-size:11px;line-height:1.6}
+.notification-item span{font-size:9px;color:var(--muted);margin-top:5px}
+.notification-dot{width:7px;height:7px;border-radius:50%;background:#586775;margin-top:5px;flex:none}
+.notification-item.unread .notification-dot{background:var(--green);box-shadow:0 0 10px var(--green)}
+.shortcut-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.shortcut{display:flex;justify-content:space-between;align-items:center;text-align:left;background:#111d27;border:1px solid var(--line);color:#dbe5e9;border-radius:10px;padding:13px;font-size:10px;cursor:pointer}
+.shortcut:hover{border-color:rgba(165,243,107,.45);color:var(--green)}
+.comment-form{display:none}
+.comment-form.comment-form-open{display:flex}
+#comments-\:not(:empty){margin-top:10px}
+.owner-layout .dash-side{border-color:rgba(167,139,250,.3)}
+.owner-layout .dash-nav.active{background:rgba(167,139,250,.1);color:#c7b5ff}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+@media(max-width:760px){
+ .workspace-panels{grid-template-columns:1fr}
+ .dashboard-layout{grid-template-columns:1fr}
+ .dash-side{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+ .profile-mini{grid-column:1/-1}
+ .dash-nav{margin:0}
+ .summary-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .admin-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .detail-grid{grid-template-columns:1fr}
+}
+@media(max-width:480px){
+ .dash-side{grid-template-columns:1fr 1fr;padding:10px}
+ .dash-nav{font-size:10px;padding:10px 8px}
+ .dash-heading{align-items:flex-start;flex-direction:column}
+ .shortcut-grid{grid-template-columns:1fr}
+ .activity-metrics{grid-template-columns:1fr 1fr 1fr}
+ .panel-pad{padding:14px}
+ .form-grid{grid-template-columns:1fr}
+ .form-grid .full{grid-column:auto}
+}
