@@ -124,11 +124,15 @@ async function community(){
 }
 async function ownerDashboard(){
   if(!me||me.role!=='owner'){toast('Owner access is restricted to the configured platform owner.','error');return}
+  if(!me.owner_verified){
+    modal('Unlock owner console','<p class="modal-intro">Enter the private owner PIN to open platform administration. The PIN is verified on the server and is never stored in this page.</p><form id="ownerUnlockForm"><div class="form-row"><label>Owner PIN</label><input class="input" name="pin" type="password" inputmode="numeric" autocomplete="current-password" required maxlength="64"></div><button class="btn btn-primary btn-full">Unlock owner console</button></form>');
+    return;
+  }
   ownerTab='overview';
   app.innerHTML='<section class="page-wrap">'+heading('PRIVILEGED CONSOLE','Owner dashboard','Platform operations, moderation and member management.')+
   '<div class="dashboard-layout owner-layout"><aside class="dash-side"><div class="profile-mini">'+logo(me.username,me.avatar,'profile-avatar')+'<div><strong>'+esc(me.username)+'</strong><span>Platform owner</span></div></div>'+
   [['overview','▦','Overview'],['queue','◷','Review queue'],['bots','◈','All bots'],['users','◎','Members'],['reports','⚑','Reports'],['posts','☷','Community']].map(([id,ico,l])=>'<button class="dash-nav '+(id===ownerTab?'active':'')+'" data-ownertab="'+id+'"><span>'+ico+'</span>'+l+'</button>').join('')+
-  '<button class="dash-nav" data-page="dashboard">Developer workspace</button></aside><div class="dash-main"><div id="ownerContent"></div></div></div></section>';
+  '<button class="dash-nav" data-page="dashboard">Developer workspace</button><button class="dash-nav" data-action="lockowner">Lock owner console</button></aside><div class="dash-main"><div id="ownerContent"></div></div></div></section>';
   showOwnerTab('overview');
 }
 async function showOwnerTab(tab){
@@ -195,6 +199,7 @@ document.addEventListener('click',async e=>{
     else if(a==='logout'){try{await api('/logout',{method:'POST',body:'{}'})}catch{}me=null;account();toast('Signed out.');go('home')}
     else if(a==='markread'){try{await api('/notifications/read',{method:'POST',body:'{}'});showDashTab('notifications')}catch(err){fail(err)}}
     else if(a==='refreshowner')showOwnerTab(ownerTab);
+    else if(a==='lockowner'){try{await api('/admin/lock',{method:'POST',body:'{}'});me.owner_verified=false;toast('Owner console locked.');go('home')}catch(err){fail(err)}}
     return;
   }
   if(t.dataset.editbot){try{await editBot(t.dataset.editbot)}catch(err){fail(err)}return}
@@ -202,7 +207,18 @@ document.addEventListener('click',async e=>{
   if(t.dataset.openbot){window.open(t.dataset.openbot,'_blank','noopener');return}
   if(t.dataset.likebot){if(!me){authModal('login');return}try{await api('/bots/'+t.dataset.likebot+'/like',{method:'POST',body:'{}'});detail(t.dataset.likebot)}catch(err){fail(err)}return}
   if(t.dataset.likepost){if(!me){authModal('login');return}try{await api('/community/'+t.dataset.likepost+'/like',{method:'POST',body:'{}'});community()}catch(err){fail(err)}return}
-  if(t.dataset.comments){const f=document.querySelector('[data-commentform="'+t.dataset.comments+'"]');if(f)f.classList.toggle('comment-form-open');return}
+  if(t.dataset.comments){
+    const id=t.dataset.comments, f=document.querySelector('[data-commentform="'+id+'"]'), box=$('#comments-'+id);
+    if(!f||!box)return;
+    const opening=!f.classList.contains('comment-form-open');
+    f.classList.toggle('comment-form-open',opening);
+    if(opening){
+      box.innerHTML='<div class="muted small">Loading comments…</div>';
+      try{const d=await api('/community/'+id+'/comments');box.innerHTML=(d.comments||[]).map(c=>'<div class="comment"><b>'+esc(c.username)+'</b> '+esc(c.body)+' <span class="muted small">'+date(c.created_at)+'</span></div>').join('')||'<div class="muted small">No comments yet. Start the conversation.</div>'}
+      catch(err){box.innerHTML='<div class="inline-error">'+esc(err.message)+'</div>'}
+    }
+    return;
+  }
   if(t.dataset.report){reportModal(t.dataset.report);return}
   if(t.dataset.review){const [id,status]=t.dataset.review.split(':');actReview(id,status);return}
   if(t.dataset.feature){const [id,v]=t.dataset.feature.split(':');try{await api('/admin/bots/'+id+'/feature',{method:'PATCH',body:JSON.stringify({featured:v==='1'})});toast('Featured status updated.','success');showOwnerTab(ownerTab)}catch(err){fail(err)}return}
@@ -212,6 +228,12 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',async e=>{
   const f=e.target;
+  if(f.id==='ownerUnlockForm'){
+    e.preventDefault();const btn=e.submitter;btn.disabled=true;
+    try{await api('/admin/unlock',{method:'POST',body:JSON.stringify({pin:new FormData(f).get('pin')})});me.owner_verified=true;closeModal();toast('Owner console unlocked.','success');ownerDashboard()}
+    catch(err){$('#modalNotice').innerHTML='<div class="inline-error">'+esc(err.message)+'</div>';btn.disabled=false}
+    return;
+  }
   if(f.id==='profileForm'){e.preventDefault();const btn=e.submitter;btn.disabled=true;try{const body=Object.fromEntries(new FormData(f));const d=await api('/profile',{method:'PATCH',body:JSON.stringify(body)});me={...me,...d.user};account();toast('Profile updated.','success')}catch(err){fail(err)}finally{btn.disabled=false}return}
   if(f.id==='postForm'){e.preventDefault();if(!me){authModal('login');return}const btn=e.submitter;btn.disabled=true;try{await api('/community',{method:'POST',body:JSON.stringify({body:new FormData(f).get('body')})});toast('Post published.','success');community()}catch(err){fail(err);btn.disabled=false}return}
   if(f.dataset.commentform!==undefined){e.preventDefault();if(!me){authModal('login');return}const btn=e.submitter;btn.disabled=true;try{await api('/community/'+f.dataset.commentform+'/comments',{method:'POST',body:JSON.stringify({body:new FormData(f).get('body')})});toast('Comment added.','success');community()}catch(err){fail(err);btn.disabled=false}}
