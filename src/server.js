@@ -103,6 +103,7 @@ function auth(req,res,next) {
 }
 function owner(req,res,next) {
   if (!req.user || req.user.role !== 'owner') return res.status(403).json({ error:'Owner access required.' });
+  if (!req.session.ownerVerified) return res.status(423).json({ error:'Owner PIN verification is required.' });
   next();
 }
 function notify(userId, message) {
@@ -122,7 +123,7 @@ app.get('/api/me', (req,res) => {
     db.prepare("UPDATE users SET role='owner' WHERE id=?").run(u.id);
     u = userById(u.id);
   }
-  res.json({ user:publicUser(u), unread:db.prepare('SELECT count(*) n FROM notifications WHERE user_id=? AND read=0').get(u.id).n });
+  res.json({ user:{...publicUser(u), owner_verified:u.role==='owner' && !!req.session.ownerVerified}, unread:db.prepare('SELECT count(*) n FROM notifications WHERE user_id=? AND read=0').get(u.id).n });
 });
 app.post('/api/register', rateLimit({windowMs:60*60*1000,limit:10}), async (req,res) => {
   const username=clean(req.body.username,24), email=clean(req.body.email,254).toLowerCase(), password=String(req.body.password||'');
@@ -152,6 +153,17 @@ app.post('/api/login', rateLimit({windowMs:15*60*1000,limit:15}), async (req,res
     req.session.userId=signedInUser.id; res.json({user:publicUser(signedInUser)});
   });
 });
+app.post('/api/admin/unlock',auth,rateLimit({windowMs:15*60*1000,limit:8}), (req,res)=>{
+  if(req.user.role!=='owner')return res.status(403).json({error:'Owner access required.'});
+  const configured=process.env.OWNER_PIN;
+  const supplied=String(req.body.pin||'');
+  if(!configured)return res.status(503).json({error:'Owner PIN is not configured. Add OWNER_PIN in the Render environment settings.'});
+  const a=Buffer.from(supplied),b=Buffer.from(configured);
+  if(a.length!==b.length || !crypto.timingSafeEqual(a,b))return res.status(401).json({error:'Incorrect owner PIN.'});
+  req.session.ownerVerified=true;
+  res.json({ok:true,owner_verified:true});
+});
+app.post('/api/admin/lock',auth,(req,res)=>{req.session.ownerVerified=false;res.json({ok:true});});
 app.post('/api/logout',(req,res)=>req.session.destroy(()=>res.json({ok:true})));
 app.get('/api/bots',(req,res)=>{
   const q=clean(req.query.q,100), category=clean(req.query.category,40);
