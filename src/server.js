@@ -143,9 +143,13 @@ app.post('/api/login', rateLimit({windowMs:15*60*1000,limit:15}), async (req,res
   const u=db.prepare('SELECT * FROM users WHERE lower(email)=?').get(email);
   if (!u || !(await bcrypt.compare(password,u.password_hash))) return res.status(401).json({error:'Email or password is incorrect.'});
   if (u.suspended) return res.status(403).json({error:'This account is suspended. Contact the BotHub team.'});
+  if (OWNER_EMAIL && u.email.toLowerCase() === OWNER_EMAIL && u.role !== 'owner') {
+    db.prepare("UPDATE users SET role='owner' WHERE id=?").run(u.id);
+  }
+  const signedInUser = userById(u.id);
   req.session.regenerate(err => {
     if (err) return res.status(500).json({error:'Could not start your session.'});
-    req.session.userId=u.id; res.json({user:publicUser(u)});
+    req.session.userId=signedInUser.id; res.json({user:publicUser(signedInUser)});
   });
 });
 app.post('/api/logout',(req,res)=>req.session.destroy(()=>res.json({ok:true})));
