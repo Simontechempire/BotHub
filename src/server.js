@@ -179,7 +179,34 @@ app.post('/api/bots',auth,(req,res)=>{
 app.get('/api/dashboard',auth,(req,res)=>{
   const bots=db.prepare('SELECT * FROM bots WHERE user_id=? ORDER BY created_at DESC').all(req.user.id);
   const posts=db.prepare('SELECT count(*) n FROM posts WHERE user_id=?').get(req.user.id).n;
-  res.json({bots,postCount:posts,notifications:db.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 20').all(req.user.id)});
+  const comments=db.prepare('SELECT count(*) n FROM comments WHERE user_id=?').get(req.user.id).n;
+  const likes=db.prepare('SELECT count(*) n FROM bot_likes l JOIN bots b ON b.id=l.bot_id WHERE b.user_id=?').get(req.user.id).n;
+  const counts=db.prepare("SELECT status,count(*) n FROM bots WHERE user_id=? GROUP BY status").all(req.user.id).reduce((o,x)=>(o[x.status]=x.n,o),{});
+  res.json({bots,postCount:posts,commentCount:comments,likes,counts,notifications:db.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 30').all(req.user.id)});
+});
+// Developers can edit their own listings. Any meaningful edit returns the listing to owner review.
+app.patch('/api/dashboard/bots/:id',auth,(req,res)=>{
+  const id=Number(req.params.id);
+  const bot=db.prepare('SELECT * FROM bots WHERE id=? AND user_id=?').get(id,req.user.id);
+  if(!bot)return res.status(404).json({error:'Bot listing not found in your workspace.'});
+  const name=clean(req.body.name ?? bot.name,60);
+  const description=clean(req.body.description ?? bot.description,3000);
+  const access=httpUrl(clean(req.body.access_url ?? bot.access_url,500));
+  const logo=clean(req.body.logo_url ?? bot.logo_url,500);
+  const github=clean(req.body.github_url ?? bot.github_url,500);
+  const category=clean(req.body.category ?? bot.category,40)||'Other';
+  const features=clean(req.body.features ?? bot.features,1000);
+  if(name.length<2||description.length<20||!access)return res.status(400).json({error:'Enter a name, a description of at least 20 characters and a valid access URL.'});
+  if(logo&&!httpUrl(logo))return res.status(400).json({error:'Logo URL must be HTTP or HTTPS.'});
+  if(github&&!/^https:\/\/(www\.)?github\.com\//i.test(github))return res.status(400).json({error:'GitHub URL must point to github.com.'});
+  db.prepare("UPDATE bots SET name=?,description=?,access_url=?,logo_url=?,github_url=?,category=?,features=?,status='pending',rejection_reason='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?")
+    .run(name,description,access,logo,github,category,features,id,req.user.id);
+  res.json({ok:true,status:'pending',message:'Changes saved and sent for owner review.'});
+});
+app.delete('/api/dashboard/bots/:id',auth,(req,res)=>{
+  const result=db.prepare("DELETE FROM bots WHERE id=? AND user_id=? AND status IN ('pending','rejected')").run(Number(req.params.id),req.user.id);
+  if(!result.changes)return res.status(409).json({error:'Only your pending or rejected listings can be deleted.'});
+  res.json({ok:true});
 });
 app.patch('/api/profile',auth,(req,res)=>{
   const bio=clean(req.body.bio,240),github=clean(req.body.github,300),avatar=clean(req.body.avatar,500);
@@ -236,9 +263,12 @@ app.post('/api/notifications/read',auth,(req,res)=>{db.prepare('UPDATE notificat
 
 app.get('/api/admin',auth,owner,(req,res)=>{
   const pending=db.prepare("SELECT b.*,u.username developer_name,u.email developer_email FROM bots b JOIN users u ON u.id=b.user_id WHERE b.status='pending' ORDER BY b.id").all();
+  const allBots=db.prepare("SELECT b.*,u.username developer_name,u.email developer_email FROM bots b JOIN users u ON u.id=b.user_id ORDER BY b.updated_at DESC,b.id DESC LIMIT 250").all();
   const reports=db.prepare("SELECT r.*,u.username reporter FROM reports r JOIN users u ON u.id=r.reporter_id WHERE r.status='open' ORDER BY r.id DESC").all();
-  const users=db.prepare('SELECT id,username,email,role,suspended,created_at FROM users ORDER BY id DESC LIMIT 100').all();
-  res.json({pending,reports,users,stats:{users:db.prepare('SELECT count(*) n FROM users').get().n,bots:db.prepare('SELECT count(*) n FROM bots').get().n,posts:db.prepare('SELECT count(*) n FROM posts').get().n,reports:reports.length}});
+  const users=db.prepare('SELECT id,username,email,role,suspended,created_at FROM users ORDER BY id DESC LIMIT 250').all();
+  const recentPosts=db.prepare('SELECT p.id,p.body,p.created_at,u.username FROM posts p JOIN users u ON u.id=p.user_id ORDER BY p.id DESC LIMIT 50').all();
+  const stats={users:db.prepare('SELECT count(*) n FROM users').get().n,bots:db.prepare('SELECT count(*) n FROM bots').get().n,approved:db.prepare("SELECT count(*) n FROM bots WHERE status='approved'").get().n,pending:pending.length,posts:db.prepare('SELECT count(*) n FROM posts').get().n,reports:reports.length};
+  res.json({pending,allBots,reports,users,recentPosts,stats});
 });
 app.patch('/api/admin/bots/:id',auth,owner,(req,res)=>{
   const id=Number(req.params.id),status=clean(req.body.status,20);
