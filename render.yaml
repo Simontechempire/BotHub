@@ -14,3 +14,5 @@ services:
         sync: false
       - key: OWNER_EMAIL
         sync: false
+      - key: OWNER_PIN
+        sync: false
