@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: bothub
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22. x
+      - key: SESSION_SECRET
+        sync: false
