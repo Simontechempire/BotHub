@@ -1,309 +1,221 @@
 'use strict';
 const $ = s => document.querySelector(s);
-const app = $('#app'), modalRoot = $('#modalRoot');
-let me = null, activeTab = 'all', searchTimer = null, openComments = new Set();
-
-const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const date = v => v ? new Date(v).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : '';
-
-const api = async (url, options={}) => {
-  const res = await fetch('/api'+url,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
+const app = $('#app');
+const modalRoot = $('#modalRoot');
+let me = null, currentPage = 'home', dashTab = 'overview', ownerTab = 'overview', botFilter = 'all', searchTimer = null;
+const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const date = v => v ? new Date(v).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) : '—';
+const api = async (url,options={}) => {
+  const headers={'Content-Type':'application/json',...(options.headers||{})};
+  const res=await fetch('/api'+url,{credentials:'same-origin',...options,headers});
   let data={}; try{data=await res.json()}catch{}
-  if(!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+  if(!res.ok) throw new Error(data.error||('Request failed ('+res.status+').'));
   return data;
 };
-
-function toast(message,kind='info'){
-  let node=$('#toast');
-  if(!node){node=document.createElement('div');node.id='toast';document.body.appendChild(node)}
-  node.className='toast '+kind; node.textContent=message; node.classList.add('show');
-  clearTimeout(node._timer); node._timer=setTimeout(()=>node.classList.remove('show'),3600);
+function toast(message,type='info'){
+  let n=$('#toast'); if(!n){n=document.createElement('div');n.id='toast';document.body.append(n)}
+  n.className='toast '+type; n.textContent=message; n.classList.add('show');
+  clearTimeout(n._timer); n._timer=setTimeout(()=>n.classList.remove('show'),3800);
 }
-
+function fail(e){toast(e?.message||'Something went wrong.','error')}
 function account(){
-  const el = $('#account'); if(!el) return;
-  el.innerHTML = me
-    ? '<span class="account-name">Hey, '+esc(me.username)+'</span><button class="btn btn-quiet" data-page="dashboard">My workspace</button><button class="btn btn-outline" data-action="logout">Log out</button>'
-    : '<button class="btn btn-quiet" data-action="auth">Sign in</button><button class="btn btn-primary" data-action="register">Create account</button>';
+  const el=$('#account'); if(!el)return;
+  el.innerHTML=me
+    ? '<span class="account-name">Signed in as '+esc(me.username)+'</span><button class="btn btn-quiet" data-page="dashboard">Workspace</button>'+(me.role==='owner'?'<button class="btn btn-outline" data-page="owner">Owner</button>':'')+'<button class="btn btn-outline" data-action="logout">Log out</button>'
+    : '<button class="btn btn-quiet" data-action="login">Sign in</button><button class="btn btn-primary" data-action="register">Create account</button>';
 }
-
-function shellTitle(kicker,title,sub,action=''){
-  return '<div class="page-heading"><div><div class="eyebrow">'+kicker+'</div><h1>'+title+'</h1><p>'+sub+'</p></div>'+action+'</div>';
-}
-
+function heading(k,t,d,action=''){return '<div class="page-heading"><div><div class="eyebrow">'+k+'</div><h1>'+t+'</h1><p>'+d+'</p></div>'+action+'</div>'}
+function empty(t,d,action=''){return '<div class="empty-state"><div class="empty-icon">◇</div><h3>'+t+'</h3><p>'+d+'</p>'+action+'</div>'}
 function go(page){
-  const nav = $('#nav'); if(nav) nav.classList.remove('open');
-  if(page==='home') home();
-  else if(page==='store') store();
-  else if(page==='community') community();
-  else if(page==='dashboard') dashboard();
-  else if(page==='admin') admin();
+  currentPage=page; $('#nav')?.classList.remove('open');
+  if(page==='home')home(); else if(page==='store')store(); else if(page==='community')community();
+  else if(page==='dashboard')dashboard(); else if(page==='owner')ownerDashboard();
   window.scrollTo({top:0,behavior:'smooth'});
 }
-
-function card(b){
-  const first = esc((b.name||'B')[0].toUpperCase());
-  const logo = b.logo_url
-    ? '<img class="bot-avatar" src="'+esc(b.logo_url)+'" alt="" onerror="this.outerHTML=\'<div class=&quot;bot-avatar avatar-fallback&quot;>'+first+'</div>\'">'
-    : '<div class="bot-avatar avatar-fallback">'+first+'</div>';
-  const desc = String(b.description||'');
-  return '<article class="bot-card"><div class="bot-card-top">'+logo+'<div class="bot-ident"><h3>'+esc(b.name)+'</h3><span>by '+esc(b.developer_name||b.developer?.username||'Developer')+'</span></div><span class="category-tag">'+esc(b.category||'Other')+'</span></div><p>'+esc(desc.slice(0,145))+(desc.length>145?'…':'')+'</p><div class="bot-card-foot"><span class="like-count">♥ '+(b.likes||0)+'</span><button class="link-button" data-bot="'+b.id+'">Explore bot ↗</button></div></article>';
+function logo(name,url,cls='bot-avatar'){
+  return url?'<img class="'+cls+'" src="'+esc(url)+'" alt="" loading="lazy" onerror="this.outerHTML=\'<div class=&quot;'+cls+' avatar-fallback&quot;>'+esc((name||'B')[0].toUpperCase())+'</div>\'">'
+    :'<div class="'+cls+' avatar-fallback">'+esc((name||'B')[0].toUpperCase())+'</div>';
 }
-
-function empty(title,sub){return '<div class="empty-state"><div class="empty-icon">◇</div><h3>'+title+'</h3><p>'+sub+'</p></div>'}
-
+function botCard(b){
+  return '<article class="bot-card">'+
+    '<div class="bot-card-top">'+logo(b.name,b.logo_url)+'<div class="bot-ident"><h3>'+esc(b.name)+'</h3><span>by '+esc(b.developer_name||b.developer?.username||'Developer')+'</span></div><span class="category-tag">'+esc(b.category||'Other')+'</span></div>'+
+    '<p>'+esc((b.description||'').slice(0,150))+((b.description||'').length>150?'…':'')+'</p>'+
+    '<div class="bot-card-foot"><span class="like-count">♥ '+Number(b.likes||0)+'</span><button class="link-button" data-bot="'+b.id+'">View details ↗</button></div></article>';
+}
 async function home(){
-  app.innerHTML='<section class="hero"><div class="hero-copy"><div class="eyebrow"><span class="live-dot"></span> THE BOT ECOSYSTEM</div><h1>Where bots<br>come <span>to life.</span></h1><p>Discover useful bots, publish your creations and connect with the developers building what comes next.</p><div class="hero-actions"><button class="btn btn-primary btn-large" data-page="store">Explore the store <span>↗</span></button><button class="btn btn-outline btn-large" data-action="register">Become a builder</button></div><div class="hero-proof"><span>✦ Curated listings</span><span>✦ Developer community</span><span>✦ Owner-reviewed</span></div></div><div class="hero-art"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="core-logo">B<span>V</span></div><div class="float-chip chip-a">⌘ WhatsApp</div><div class="float-chip chip-b">✧ AI tools</div><div class="float-chip chip-c">◈ Telegram</div></div></section><section class="metrics"><div><strong id="metricBots">—</strong><span>Approved bots</span></div><div><strong>Open</strong><span>Developer access</span></div><div><strong>Built together</strong><span>Community powered</span></div></section><section class="content-section"><div class="section-heading"><div><div class="eyebrow">HAND-PICKED DISCOVERY</div><h2>Explore the universe</h2><p>Projects shared by independent builders.</p></div><button class="btn btn-outline" data-page="store">View all bots ↗</button></div><div id="featuredBots" class="bot-grid">'+empty('Loading the universe','Finding published bots…')+'</div></section><section class="builder-banner"><div><div class="eyebrow">MADE SOMETHING COOL?</div><h2>Your bot deserves<br>a place in the spotlight.</h2><p>List your bot, build your reputation and meet people who love creating.</p></div><button class="btn btn-primary btn-large" data-action="submitbot">Publish a bot ↗</button></section>';
+  app.innerHTML='<section class="hero"><div class="hero-copy"><div class="eyebrow"><span class="live-dot"></span> THE BOT ECOSYSTEM</div><h1>Where bots<br>come <span>to life.</span></h1><p>Discover tools built by independent developers. Publish your work, manage your releases and grow with a community of builders.</p><div class="hero-actions"><button class="btn btn-primary btn-large" data-page="store">Explore marketplace ↗</button><button class="btn btn-outline btn-large" data-action="submit">Publish your bot</button></div><div class="hero-proof"><span>✦ Owner-reviewed listings</span><span>✦ Developer workspace</span><span>✦ Real community</span></div></div><div class="hero-art"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="core-logo">B<span>V</span></div><div class="float-chip chip-a">⌘ Developer tools</div><div class="float-chip chip-b">✧ Bot marketplace</div><div class="float-chip chip-c">◈ Community</div></div></section><section class="metrics"><div><strong id="homeBots">—</strong><span>Published bots</span></div><div><strong id="homeUsers">—</strong><span>Developers</span></div><div><strong>24/7</strong><span>Browse anytime</span></div></section><section class="content-section"><div class="section-heading"><div><div class="eyebrow">DISCOVER SOMETHING USEFUL</div><h2>Featured bots</h2><p>Owner-approved projects from the community.</p></div><button class="btn btn-outline" data-page="store">Browse all ↗</button></div><div id="homeListings" class="bot-grid">'+empty('Loading marketplace','Fetching published listings…')+'</div></section><section class="builder-banner"><div><div class="eyebrow">FOR DEVELOPERS</div><h2>Ship your bot.<br>Build your reputation.</h2><p>Submit a listing, manage your projects and track review decisions from one workspace.</p></div><button class="btn btn-primary btn-large" data-action="submit">Open developer tools ↗</button></section>';
   try{
-    const d=await api('/bots');
-    const mb=$('#metricBots'); if(mb) mb.textContent=d.bots.length;
-    const fb=$('#featuredBots'); if(fb) fb.innerHTML=d.bots.slice(0,3).map(card).join('')||empty('Nothing published yet','Approved bots will appear here. Submit yours and it will enter the review queue.');
-  }catch(e){ const fb=$('#featuredBots'); if(fb) fb.innerHTML=empty('Could not load bots',esc(e.message)) }
+    const [bots,stats]=await Promise.all([api('/bots'),api('/health')]);
+    $('#homeBots').textContent=bots.bots.length;
+    $('#homeUsers').textContent='—';
+    $('#homeListings').innerHTML=bots.bots.slice(0,3).map(botCard).join('')||empty('No published bots yet','The marketplace will show listings after owner approval.');
+  }catch(e){$('#homeListings').innerHTML=empty('Marketplace unavailable',esc(e.message))}
 }
-
 async function store(){
-  app.innerHTML='<section class="page-wrap">'+shellTitle('BOT DIRECTORY','Explore bots','Find your next favourite tool, assistant or automation.','<button class="btn btn-primary" data-action="submitbot">＋ Submit a bot</button>')+'<div class="search-panel"><div class="search-box"><span>⌕</span><input id="botSearch" placeholder="Search by bot name, feature or keyword…"></div><select id="botCategory"><option value="All">All categories</option><option>WhatsApp</option><option>Telegram</option><option>Discord</option><option>AI</option><option>Other</option></select></div><div class="results-line"><span id="resultCount">Loading listings…</span><span class="review-note">Only owner-approved bots are public</span></div><div id="botResults" class="bot-grid">'+empty('Loading bots','Please wait…')+'</div></section>';
-  const load=async()=>{
-    const q=encodeURIComponent($('#botSearch').value), c=encodeURIComponent($('#botCategory').value);
-    const d=await api('/bots?q='+q+'&category='+c);
-    $('#resultCount').textContent=d.bots.length+' published '+(d.bots.length===1?'bot':'bots');
-    $('#botResults').innerHTML=d.bots.map(card).join('')||empty('No matching bots','Try another search, or submit your own project for review.');
-  };
-  $('#botSearch').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>load().catch(e=>toast(e.message,'error')),250)});
-  $('#botCategory').addEventListener('change',()=>load().catch(e=>toast(e.message,'error')));
-  load().catch(e=>toast(e.message,'error'));
+  app.innerHTML='<section class="page-wrap">'+heading('BOT DIRECTORY','Explore bots','Search owner-approved bots by name, category or feature.','<button class="btn btn-primary" data-action="submit">＋ Submit a bot</button>')+
+  '<div class="search-panel"><div class="search-box"><span>⌕</span><input id="storeSearch" placeholder="Search bots, tools and features…"></div><select id="storeCategory" class="input"><option value="All">All categories</option><option>WhatsApp</option><option>Telegram</option><option>Discord</option><option>AI</option><option>Other</option></select></div><div class="results-line"><span id="storeCount">Loading…</span><span class="review-note">Public listings are owner-approved</span></div><div id="storeGrid" class="bot-grid"></div></section>';
+  const load=async()=>{const q=encodeURIComponent($('#storeSearch')?.value||''),cat=encodeURIComponent($('#storeCategory')?.value||'All');const d=await api('/bots?q='+q+'&category='+cat);$('#storeCount').textContent=d.bots.length+' published listing(s)';$('#storeGrid').innerHTML=d.bots.map(botCard).join('')||empty('No results','Try another search or submit your bot for review.')};
+  $('#storeSearch').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>load().catch(fail),250)});
+  $('#storeCategory').addEventListener('change',()=>load().catch(fail)); await load().catch(fail);
 }
-
 async function detail(id){
-  try{
-    const {bot:b}=await api('/bots/'+id);
-    app.innerHTML='<section class="page-wrap"><button class="back-link" data-page="store">← Back to explore</button><div class="detail-grid"><article class="surface detail-main"><div class="detail-brand">'+(b.logo_url?'<img class="detail-avatar" src="'+esc(b.logo_url)+'" alt="">':'<div class="detail-avatar avatar-fallback">'+esc((b.name||'B')[0])+'</div>')+'<div><span class="category-tag">'+esc(b.category||'Other')+'</span><h1>'+esc(b.name)+'</h1><p>Built by '+esc(b.developer?.username||b.developer_name||'Developer')+'</p></div></div><div class="detail-description">'+esc(b.description||'')+'</div><h3>Features</h3><p class="muted">'+esc(b.features||'The developer has not added a feature list.')+'</p><div class="detail-actions"><button class="btn btn-outline" data-likebot="'+b.id+'">'+(b.liked?'♥ Liked':'♡ Like')+' · '+(b.likes||0)+'</button><button class="btn btn-quiet" data-report="bot:'+b.id+'">Report listing</button></div></article><aside class="surface get-card"><div class="eyebrow">READY TO TRY IT?</div><h2>Open this bot</h2><p>This bot is operated by its developer. BOTVERSE provides the listing and does not host or control external bot services.</p><a class="btn btn-primary btn-full" href="'+esc(b.access_url)+'" target="_blank" rel="noopener noreferrer">Visit bot ↗</a>'+(b.github_url?'<a class="repo-link" href="'+esc(b.github_url)+'" target="_blank" rel="noopener noreferrer">⌘ View source on GitHub</a>':'')+'<div class="added-date">Listed '+date(b.created_at)+'</div></aside></div></section>';
-  }catch(e){toast(e.message,'error');go('store')}
+  try{const {bot:b}=await api('/bots/'+id);
+    app.innerHTML='<section class="page-wrap"><button class="back-link" data-page="store">← Back to marketplace</button><div class="detail-grid"><article class="surface detail-main"><div class="detail-brand">'+logo(b.name,b.logo_url,'detail-avatar')+'<div><span class="category-tag">'+esc(b.category)+'</span><h1>'+esc(b.name)+'</h1><p>Created by '+esc(b.developer?.username||b.developer_name||'Developer')+'</p></div></div><div class="detail-description">'+esc(b.description)+'</div><h3>Features and capabilities</h3><p class="muted">'+esc(b.features||'No feature list provided.')+'</p><div class="detail-actions"><button class="btn btn-outline" data-likebot="'+b.id+'">'+(b.liked?'♥ Liked':'♡ Like')+' · '+Number(b.likes||0)+'</button><button class="btn btn-quiet" data-report="bot:'+b.id+'">Report listing</button></div></article><aside class="surface get-card"><div class="eyebrow">BOT ACCESS</div><h2>Launch this bot</h2><p>External service operated by its developer. Review its permissions and terms before connecting.</p><a class="btn btn-primary btn-full" href="'+esc(b.access_url)+'" target="_blank" rel="noopener noreferrer">Open bot ↗</a>'+(b.github_url?'<a class="repo-link" href="'+esc(b.github_url)+'" target="_blank" rel="noopener noreferrer">⌘ Source repository</a>':'')+'<div class="added-date">Published '+date(b.created_at)+'</div></aside></div></section>';
+  }catch(e){fail(e);go('store')}
 }
-
-async function dashboard(){
+function dashboard(){
   if(!me){authModal('login');return}
-  app.innerHTML='<section class="page-wrap">'+shellTitle('YOUR CONTROL ROOM','Developer workspace','Track your bots, manage your profile and follow every review.')+'<div class="dashboard-layout"><aside class="dash-side"><div class="profile-mini"><div class="profile-avatar">'+esc(me.username[0].toUpperCase())+'</div><div><strong>'+esc(me.username)+'</strong><span>'+(me.role==='owner'?'Platform owner':'Bot developer')+'</span></div></div><button class="dash-nav active" data-tab="bots">▦ My bots</button><button class="dash-nav" data-tab="profile">◎ Profile</button><button class="dash-nav" data-tab="notifications">♧ Notifications</button>'+(me.role==='owner'?'<button class="dash-nav owner-nav" data-page="admin">✦ Owner studio</button>':'')+'</aside><div class="dash-main"><div id="dashContent"><div class="boot"><span class="loader"></span> Loading workspace…</div></div></div></div></section>';
-  showDashTab('bots');
+  dashTab='overview';
+  const tabs=[['overview','▦','Overview'],['bots','◈','My bots'],['analytics','⌁','Analytics'],['profile','◎','Profile'],['notifications','♧','Notifications']];
+  app.innerHTML='<section class="page-wrap">'+heading('DEVELOPER CONSOLE','Your workspace','A single control room for your published projects and submissions.')+
+    '<div class="dashboard-layout"><aside class="dash-side"><div class="profile-mini">'+logo(me.username,me.avatar,'profile-avatar')+'<div><strong>'+esc(me.username)+'</strong><span>Developer account</span></div></div>'+
+    tabs.map(([id,ico,label])=>'<button class="dash-nav '+(id===dashTab?'active':'')+'" data-dashtab="'+id+'"><span>'+ico+'</span>'+label+'</button>').join('')+
+    (me.role==='owner'?'<button class="dash-nav owner-nav" data-page="owner">✦ Owner dashboard</button>':'')+
+    '<button class="dash-nav" data-action="submit">＋ Submit new bot</button></aside><div class="dash-main"><div id="dashContent"></div></div></div></section>';
+  showDashTab('overview');
 }
-
 async function showDashTab(tab){
-  document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));
-  const el=$('#dashContent'); if(!el) return;
+  dashTab=tab;document.querySelectorAll('[data-dashtab]').forEach(x=>x.classList.toggle('active',x.dataset.dashtab===tab));
+  const el=$('#dashContent');if(!el)return;el.innerHTML='<div class="boot"><span class="loader"></span> Loading live account data…</div>';
   try{
-    if(tab==='bots'){
-      const d=await api('/dashboard');
-      const counts={all:d.bots.length,pending:d.bots.filter(x=>x.status==='pending').length,approved:d.bots.filter(x=>x.status==='approved').length,rejected:d.bots.filter(x=>x.status==='rejected').length};
-      const visible=activeTab==='all'?d.bots:d.bots.filter(x=>x.status===activeTab);
-      el.innerHTML='<div class="dash-heading"><div><h2>My submissions</h2><p>Every bot you submit is tracked here.</p></div><button class="btn btn-primary" data-action="submitbot">＋ Add a bot</button></div><div class="summary-cards">'+[['all','All bots'],['pending','In review'],['approved','Published'],['rejected','Needs changes']].map(([k,l])=>'<button class="summary-card '+(activeTab===k?'selected':'')+'" data-filter="'+k+'"><strong>'+counts[k]+'</strong><span>'+l+'</span></button>').join('')+'</div><div class="submission-list">'+(visible.map(b=>{
-        const desc = String(b.description||'');
-        return '<article class="submission-card"><div class="submission-top"><div><h3>'+esc(b.name)+'</h3><span class="muted small">'+esc(b.category)+' · Submitted '+date(b.created_at)+'</span></div><span class="status-pill '+esc(b.status)+'">'+(b.status==='pending'?'◷ In review':b.status==='approved'?'✓ Published':'! Rejected')+'</span></div><p>'+esc(desc.slice(0,210))+'</p>'+(b.status==='pending'?'<div class="status-explain">Your listing is saved. The owner must approve it before it appears in the public store.</div>':'')+(b.status==='rejected'?'<div class="review-feedback"><b>Review feedback</b><p>'+esc(b.rejection_reason||'No reason was provided. You can update and resubmit after contacting the owner.')+'</p></div>':'')+(b.status==='approved'?'<div class="published-link">✓ This bot is visible in the public store.</div>':'')+'</article>'
-      }).join('')||empty('No submissions in this view',activeTab==='all'?'Submit your first bot to get started.':'Nothing here yet.'))+'</div>';
-    } else if(tab==='profile'){
-      const d=await api('/me');
-      el.innerHTML='<div class="dash-heading"><div><h2>Public profile</h2><p>Tell the BOTVERSE community about yourself.</p></div></div><div class="surface form-surface"><div class="form-row"><label>Username</label><input class="input" value="'+esc(me.username)+'" disabled></div><div class="form-row"><label>About you</label><textarea class="input" id="bio" maxlength="240" placeholder="A short developer bio…">'+esc(d.user?.bio||'')+'</textarea></div><div class="form-row"><label>GitHub profile (optional)</label><input class="input" id="github" value="'+esc(d.user?.github||'')+'" placeholder="https://github.com/username"></div><div class="form-row"><label>Avatar URL (optional)</label><input class="input" id="avatar" value="'+esc(d.user?.avatar||'')+'" placeholder="https://…"></div><button class="btn btn-primary" data-action="saveprofile">Save profile</button></div>';
-    } else {
-      const d=await api('/dashboard');
-      el.innerHTML='<div class="dash-heading"><div><h2>Notifications</h2><p>Updates about your listings and account.</p></div></div><div class="notification-list">'+((d.notifications||[]).map(n=>'<article class="notification-item"><span class="notification-dot"></span><div><strong>'+esc(n.message)+'</strong><span>'+date(n.created_at)+'</span></div></article>').join('')||empty('You are all caught up','There are no notifications yet.'))+'</div>';
-      await api('/notifications/read',{method:'POST',body:'{}'}).catch(()=>{});
+    const d=await api('/dashboard');
+    if(tab==='overview'){
+      const counts=d.counts||{}, total=d.bots.length;
+      el.innerHTML='<div class="dash-heading"><div><h2>Workspace overview</h2><p>Live status of your developer account.</p></div><button class="btn btn-primary" data-action="submit">＋ New listing</button></div>'+
+      '<div class="summary-cards">'+[['Total projects',total],['Published',counts.approved||0],['In review',counts.pending||0],['Needs attention',counts.rejected||0]].map(x=>'<div class="summary-card"><strong>'+x[1]+'</strong><span>'+x[0]+'</span></div>').join('')+'</div>'+
+      '<div class="workspace-panels"><section class="surface panel-pad"><div class="section-heading compact"><div><h2>Recent projects</h2><p>Your latest bot submissions.</p></div><button class="link-button" data-dashtab="bots">View all</button></div>'+
+      (d.bots.slice(0,4).map(devBotRow).join('')||empty('No projects yet','Your first listing starts here.','<button class="btn btn-primary" data-action="submit">Submit a bot</button>'))+'</section>'+
+      '<section class="surface panel-pad"><div class="eyebrow">ACCOUNT ACTIVITY</div><h2 class="panel-title">Your impact</h2><div class="activity-metrics"><div><strong>'+Number(d.likes||0)+'</strong><span>Likes earned</span></div><div><strong>'+Number(d.postCount||0)+'</strong><span>Community posts</span></div><div><strong>'+Number(d.commentCount||0)+'</strong><span>Comments</span></div></div></section></div>';
+    }else if(tab==='bots'){
+      const filtered=botFilter==='all'?d.bots:d.bots.filter(b=>b.status===botFilter);
+      el.innerHTML='<div class="dash-heading"><div><h2>My bot listings</h2><p>Edit your information and track each review decision.</p></div><button class="btn btn-primary" data-action="submit">＋ Add bot</button></div>'+
+      '<div class="filter-pills">'+[['all','All'],['pending','In review'],['approved','Published'],['rejected','Rejected']].map(([k,v])=>'<button class="filter-pill '+(botFilter===k?'active':'')+'" data-botfilter="'+k+'">'+v+' <b>'+(k==='all'?d.bots.length:d.bots.filter(b=>b.status===k).length)+'</b></button>').join('')+'</div>'+
+      (filtered.map(devBotRow).join('')||empty('No listings in this view','Choose another filter or submit a new bot.')) ;
+    }else if(tab==='analytics'){
+      const approved=d.bots.filter(b=>b.status==='approved').length, pending=d.bots.filter(b=>b.status==='pending').length, rejected=d.bots.filter(b=>b.status==='rejected').length;
+      el.innerHTML='<div class="dash-heading"><div><h2>Project analytics</h2><p>Real totals calculated from your account records.</p></div></div><div class="summary-cards">'+[['Total listings',d.bots.length],['Approved',approved],['Pending',pending],['Rejected',rejected]].map(x=>'<div class="summary-card"><strong>'+x[1]+'</strong><span>'+x[0]+'</span></div>').join('')+'</div><section class="surface panel-pad"><h2 class="panel-title">Approval distribution</h2>'+bar('Published',approved,d.bots.length,'approved')+bar('In review',pending,d.bots.length,'pending')+bar('Rejected',rejected,d.bots.length,'rejected')+'</section><p class="muted small">Views and conversion analytics are not fabricated; they will appear when event tracking is implemented.</p>';
+    }else if(tab==='profile'){
+      const u=(await api('/me')).user||me;
+      el.innerHTML='<div class="dash-heading"><div><h2>Developer profile</h2><p>Manage the public details attached to your account.</p></div></div><form id="profileForm" class="surface form-surface"><div class="form-row"><label>Username</label><input class="input" value="'+esc(u.username)+'" disabled></div><div class="form-row"><label>Email</label><input class="input" value="'+esc(u.email||'Hidden for privacy')+'" disabled></div><div class="form-row"><label>Developer bio</label><textarea class="input" name="bio" maxlength="240">'+esc(u.bio||'')+'</textarea></div><div class="form-row"><label>GitHub profile URL</label><input class="input" name="github" value="'+esc(u.github||'')+'" placeholder="https://github.com/username"></div><div class="form-row"><label>Avatar image URL</label><input class="input" name="avatar" value="'+esc(u.avatar||'')+'" placeholder="https://…"></div><button class="btn btn-primary">Save profile changes</button></form>';
+    }else{
+      el.innerHTML='<div class="dash-heading"><div><h2>Notifications</h2><p>Review updates about your account and bot listings.</p></div><button class="btn btn-outline" data-action="markread">Mark all read</button></div>'+
+      ((d.notifications||[]).map(n=>'<article class="notification-item '+(n.read?'':'unread')+'"><span class="notification-dot"></span><div><strong>'+esc(n.message)+'</strong><span>'+date(n.created_at)+'</span></div></article>').join('')||empty('All caught up','New review decisions will appear here.'));
     }
-  }catch(e){ el.innerHTML = empty('Could not load workspace', esc(e.message)) }
+  }catch(e){el.innerHTML=empty('Unable to load this section',esc(e.message))}
 }
-
+function bar(label,value,total,status){const pct=total?Math.round(value/total*100):0;return '<div class="bar-row"><div><span>'+label+'</span><b>'+value+' · '+pct+'%</b></div><div class="bar-track"><i class="'+status+'" style="width:'+pct+'%"></i></div></div>'}
+function devBotRow(b){
+  const status=b.status==='approved'?'approved':b.status==='rejected'?'rejected':'pending';
+  return '<article class="submission-card"><div class="submission-top"><div><h3>'+esc(b.name)+'</h3><span class="muted small">'+esc(b.category)+' · Updated '+date(b.updated_at||b.created_at)+'</span></div><span class="status-pill '+status+'">'+(status==='approved'?'✓ Published':status==='rejected'?'! Rejected':'◷ In review')+'</span></div><p>'+esc((b.description||'').slice(0,230))+'</p>'+
+  (status==='pending'?'<div class="status-explain">Saved successfully. Waiting for an owner review. This is a real review state, not a simulated progress indicator.</div>':'')+
+  (status==='rejected'?'<div class="review-feedback"><b>Review feedback</b><p>'+esc(b.rejection_reason||'No reason was attached. Edit the listing and resubmit for review.')+'</p></div>':'')+
+  (status==='approved'?'<div class="published-link">This listing is visible in the public marketplace.</div>':'')+
+  '<div class="row-actions"><button class="btn btn-outline" data-editbot="'+b.id+'">Edit listing</button>'+(status!=='approved'?'<button class="btn btn-danger" data-deletebot="'+b.id+'">Delete</button>':'')+(status==='approved'?'<button class="btn btn-outline" data-openbot="'+esc(b.access_url)+'">Open bot ↗</button>':'')+'</div></article>';
+}
+async function editBot(id){
+  const d=await api('/dashboard');const b=d.bots.find(x=>String(x.id)===String(id));if(!b)throw new Error('Listing not found.');
+  modal('Edit bot listing','<p class="modal-intro">Saving edits sends this listing back to the owner review queue.</p><form id="editBotForm"><div class="form-row"><label>Bot name</label><input class="input" name="name" required maxlength="60" value="'+esc(b.name)+'"></div><div class="form-row"><label>Description</label><textarea class="input" name="description" required minlength="20" maxlength="3000">'+esc(b.description)+'</textarea></div><div class="form-row"><label>Access URL</label><input class="input" name="access_url" type="url" required value="'+esc(b.access_url)+'"></div><div class="form-row"><label>Logo URL</label><input class="input" name="logo_url" value="'+esc(b.logo_url||'')+'"></div><div class="form-row"><label>GitHub URL (optional)</label><input class="input" name="github_url" value="'+esc(b.github_url||'')+'"></div><div class="form-row"><label>Category</label><select class="input" name="category">'+['WhatsApp','Telegram','Discord','AI','Other'].map(x=>'<option '+(x===b.category?'selected':'')+'>'+x+'</option>').join('')+'</select></div><div class="form-row"><label>Features</label><textarea class="input" name="features">'+esc(b.features||'')+'</textarea></div><button class="btn btn-primary btn-full">Save and resubmit for review</button></form>');
+  $('#editBotForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;btn.disabled=true;try{await api('/dashboard/bots/'+id,{method:'PATCH',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});closeModal();toast('Listing updated and sent for review.','success');showDashTab('bots')}catch(err){fail(err);btn.disabled=false}};
+}
 async function community(){
-  app.innerHTML='<section class="page-wrap">'+shellTitle('BUILD IN PUBLIC','The community','Ideas, questions and conversations from people building bots.')+'<div class="community-layout"><section class="community-feed"><div class="surface composer"><div class="composer-avatar">'+(me?esc(me.username[0].toUpperCase()):'＋')+'</div><div class="composer-body"><textarea id="newPost" placeholder="'+(me?'Share what you are building, ask a question or start a discussion…':'Sign in to join the conversation…')+'"></textarea><div class="composer-foot"><span>Be kind. Share knowledge.</span><button class="btn btn-primary" data-action="post">Publish post ↗</button></div></div></div><div id="posts">'+empty('Loading conversations','Please wait…')+'</div></section><aside class="surface community-aside"><div class="eyebrow">COMMUNITY GUIDELINES</div><h3>Build better, together.</h3><p>Share useful knowledge, give constructive feedback and respect other developers.</p><div class="guideline">01 <span>Keep discussions respectful</span></div><div class="guideline">02 <span>No spam or harmful links</span></div><div class="guideline">03 <span>Report content that breaks the rules</span></div></aside></div></section>';
-  try{
-    const d=await api('/community');
-    $('#posts').innerHTML=d.posts.map(p=>'<article class="surface post-card"><div class="post-author"><div class="composer-avatar">'+esc((p.username||'?')[0].toUpperCase())+'</div><div><strong>'+esc(p.username)+(p.role==='owner'?' ✦':'')+'</strong><span>'+date(p.created_at)+'</span></div></div><p class="post-body">'+esc(p.body)+'</p><div class="post-actions"><button data-likepost="'+p.id+'">♥ '+(p.likes||0)+'</button><button data-comments="'+p.id+'">Comments · '+(p.comments||0)+'</button><button data-report="post:'+p.id+'">Report</button>'+(me?.role==='owner'?'<button data-deletepost="'+p.id+'">Remove</button>':'')+'</div><div id="comments-'+p.id+'"></div><form data-commentform="'+p.id+'" style="display:none"><input class="input" name="comment" placeholder="Write a comment…" required><button class="btn btn-primary">Send</button></form></article>').join('')||empty('Start the conversation','There are no posts yet. Be the first to share an idea.');
-  }catch(e){toast(e.message,'error')}
+  app.innerHTML='<section class="page-wrap">'+heading('BUILD IN PUBLIC','Community','Discuss projects, share knowledge and connect with other builders.')+
+  '<div class="community-layout"><section class="community-feed"><form id="postForm" class="surface composer"><div class="composer-avatar">'+(me?esc(me.username[0].toUpperCase()):'＋')+'</div><div class="composer-body"><textarea name="body" maxlength="2000" placeholder="'+(me?'Share an idea, question or release…':'Sign in to post in the community')+'"></textarea><div class="composer-foot"><span>Keep it useful and respectful.</span><button class="btn btn-primary">Publish post ↗</button></div></div></form><div id="postList">'+empty('Loading conversations','Getting community posts…')+'</div></section><aside class="surface community-aside"><div class="eyebrow">COMMUNITY CODE</div><h3>Build better, together.</h3><p>Share knowledge, give constructive feedback and report unsafe or misleading listings.</p><div class="guideline">01 <span>Respect other builders</span></div><div class="guideline">02 <span>No spam or impersonation</span></div><div class="guideline">03 <span>Keep links relevant</span></div></aside></div></section>';
+  try{const d=await api('/community');$('#postList').innerHTML=(d.posts||[]).map(p=>'<article class="surface post-card"><div class="post-author"><div class="composer-avatar">'+esc((p.username||'?')[0].toUpperCase())+'</div><div><strong>'+esc(p.username)+(p.role==='owner'?' ✦':'')+'</strong><span>'+date(p.created_at)+'</span></div></div><p class="post-body">'+esc(p.body)+'</p><div class="post-actions"><button data-likepost="'+p.id+'">♥ '+p.likes+'</button><button data-comments="'+p.id+'">Comments · '+p.comments+'</button><button data-report="post:'+p.id+'">Report</button>'+(me?.role==='owner'?'<button data-deletepost="'+p.id+'">Remove</button>':'')+'</div><div id="comments-'+p.id+'"></div><form class="comment-form" data-commentform="'+p.id+'"><input class="input" name="body" required maxlength="1000" placeholder="Write a comment…"><button class="btn btn-outline">Send</button></form></article>').join('')||empty('No posts yet','Start a useful conversation with the community.') }catch(e){$('#postList').innerHTML=empty('Community unavailable',esc(e.message))}
 }
-
-async function admin(){
-  if(!me||me.role!=='owner'){toast('Owner access is not configured for this account. Set OWNER_EMAIL in Render to your signup email, then sign in again.','error');return}
-  app.innerHTML='<section class="page-wrap">'+shellTitle('PLATFORM CONTROL','Owner studio','Review submissions and manage the BOTVERSE community.')+'<div id="adminContent"><div class="boot"><span class="loader"></span> Loading moderation queue…</div></div></section>';
-  try{
-    const d=await api('/admin');
-    $('#adminContent').innerHTML='<div class="summary-cards admin-stats">'+Object.entries(d.stats||{}).map(([k,v])=>'<div class="summary-card"><strong>'+v+'</strong><span>'+esc(k)+'</span></div>').join('')+'</div>'
-    +'<section class="admin-section"><div class="section-heading compact"><div><h2>Submission review</h2><p>Approve a bot to publish it in the public store.</p></div><span class="count-badge">'+(d.pending||[]).length+' waiting</span></div><div class="submission-list">'+((d.pending||[]).map(b=>'<article class="submission-card"><div class="submission-top"><div><h3>'+esc(b.name)+'</h3><span class="muted small">by '+esc(b.developer_name)+' · '+esc(b.developer_email||'')+'</span></div><span class="status-pill pending">◷ Pending</span></div><p>'+esc(b.description||'')+'</p><div class="admin-meta"><span>'+esc(b.category||'')+'</span><a href="'+esc(b.access_url)+'" target="_blank" rel="noopener">Open access URL ↗</a>'+(b.github_url?'<a href="'+esc(b.github_url)+'" target="_blank" rel="noopener">GitHub ↗</a>':'')+'</div><div class="admin-actions"><button class="btn btn-primary" data-review="'+b.id+':approved">✓ Approve & publish</button><button class="btn btn-danger" data-review="'+b.id+':rejected">Reject</button></div></article>').join('')||empty('Queue is clear','No bot submissions are waiting for review.'))+'</div></section>'
-    +'<section class="admin-section"><div class="section-heading compact"><div><h2>Open reports</h2><p>Review community reports.</p></div></div><div class="submission-list">'+((d.reports||[]).map(r=>'<article class="submission-card"><h3>'+esc(r.target_type)+' #'+r.target_id+'</h3><p>'+esc(r.reason||'')+'</p><span class="muted small">Reported by '+esc(r.reporter||'')+'</span><div class="admin-actions"><button class="btn btn-outline" data-resolvereport="'+r.id+'">Mark resolved</button></div></article>').join('')||empty('No open reports','Your moderation inbox is clear.'))+'</div></section>'
-    +'<section class="admin-section"><div class="section-heading compact"><div><h2>Members</h2><p>Manage community accounts.</p></div></div><div class="surface table-wrap"><table><thead><tr><th>Member</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>'+(d.users||[]).map(u=>'<tr><td>'+esc(u.username)+'</td><td>'+esc(u.email)+'</td><td>'+esc(u.role)+'</td><td>'+(u.suspended?'Suspended':'Active')+'</td><td>'+(u.role==='member'?'<button class="link-button" data-suspend="'+u.id+':'+(u.suspended?0:1)+'">'+(u.suspended?'Restore':'Suspend')+'</button>':'')+'</td></tr>').join('')+'</tbody></table></div></section>';
-  }catch(e){toast(e.message,'error')}
+async function ownerDashboard(){
+  if(!me||me.role!=='owner'){toast('Owner access is restricted to the configured platform owner.','error');return}
+  ownerTab='overview';
+  app.innerHTML='<section class="page-wrap">'+heading('PRIVILEGED CONSOLE','Owner dashboard','Platform operations, moderation and member management.')+
+  '<div class="dashboard-layout owner-layout"><aside class="dash-side"><div class="profile-mini">'+logo(me.username,me.avatar,'profile-avatar')+'<div><strong>'+esc(me.username)+'</strong><span>Platform owner</span></div></div>'+
+  [['overview','▦','Overview'],['queue','◷','Review queue'],['bots','◈','All bots'],['users','◎','Members'],['reports','⚑','Reports'],['posts','☷','Community']].map(([id,ico,l])=>'<button class="dash-nav '+(id===ownerTab?'active':'')+'" data-ownertab="'+id+'"><span>'+ico+'</span>'+l+'</button>').join('')+
+  '<button class="dash-nav" data-page="dashboard">Developer workspace</button></aside><div class="dash-main"><div id="ownerContent"></div></div></div></section>';
+  showOwnerTab('overview');
 }
-
+async function showOwnerTab(tab){
+  ownerTab=tab;document.querySelectorAll('[data-ownertab]').forEach(x=>x.classList.toggle('active',x.dataset.ownertab===tab));
+  const el=$('#ownerContent');if(!el)return;el.innerHTML='<div class="boot"><span class="loader"></span> Loading owner data…</div>';
+  try{
+    const d=await api('/admin'),s=d.stats||{};
+    if(tab==='overview'){
+      el.innerHTML='<div class="dash-heading"><div><h2>Platform overview</h2><p>Live database totals and operational queues.</p></div><button class="btn btn-outline" data-action="refreshowner">Refresh data</button></div><div class="summary-cards admin-stats">'+[['Members',s.users],['All bots',s.bots],['Published',s.approved],['Awaiting review',s.pending],['Community posts',s.posts],['Open reports',s.reports]].map(x=>'<div class="summary-card"><strong>'+Number(x[1]||0)+'</strong><span>'+x[0]+'</span></div>').join('')+'</div><div class="workspace-panels"><section class="surface panel-pad"><div class="section-heading compact"><div><h2>Waiting for approval</h2><p>Review and publish developer submissions.</p></div><button class="link-button" data-ownertab="queue">Open queue ↗</button></div>'+(d.pending.slice(0,4).map(ownerBotRow).join('')||empty('No pending submissions','The review queue is clear.'))+'</section><section class="surface panel-pad"><h2 class="panel-title">Owner shortcuts</h2><div class="shortcut-grid"><button class="shortcut" data-ownertab="bots">Manage all bots <span>↗</span></button><button class="shortcut" data-ownertab="users">Manage members <span>↗</span></button><button class="shortcut" data-ownertab="reports">Review reports <span>↗</span></button><button class="shortcut" data-ownertab="posts">Moderate posts <span>↗</span></button></div></section></div>';
+    }else if(tab==='queue'){
+      el.innerHTML='<div class="dash-heading"><div><h2>Submission review</h2><p>Approve a listing to publish it, or reject it with a clear reason.</p></div><span class="count-badge">'+d.pending.length+' waiting</span></div>'+(d.pending.map(ownerBotRow).join('')||empty('Queue is clear','No bot submissions are waiting for review.'));
+    }else if(tab==='bots'){
+      el.innerHTML='<div class="dash-heading"><div><h2>Bot catalog</h2><p>All submitted listings and their publication state.</p></div></div><div class="filter-pills">'+['all','pending','approved','rejected','removed'].map(k=>'<button class="filter-pill '+(botFilter===k?'active':'')+'" data-ownerfilter="'+k+'">'+k[0].toUpperCase()+k.slice(1)+'</button>').join('')+'</div><div id="ownerBotList">'+(d.allBots.filter(b=>botFilter==='all'||b.status===botFilter).map(ownerBotRow).join('')||empty('No matching bots','No listings match this status.'))+'</div>';
+    }else if(tab==='users'){
+      el.innerHTML='<div class="dash-heading"><div><h2>Member management</h2><p>Account access and community membership.</p></div></div><div class="surface table-wrap"><table><thead><tr><th>Member</th><th>Email</th><th>Role</th><th>Joined</th><th>Account</th><th>Action</th></tr></thead><tbody>'+d.users.map(u=>'<tr><td>'+esc(u.username)+'</td><td>'+esc(u.email)+'</td><td>'+esc(u.role)+'</td><td>'+date(u.created_at)+'</td><td>'+(u.suspended?'Suspended':'Active')+'</td><td>'+(u.role==='owner'?'Protected':'<button class="link-button" data-suspend="'+u.id+':'+(u.suspended?0:1)+'">'+(u.suspended?'Restore':'Suspend')+'</button>')+'</td></tr>').join('')+'</tbody></table></div>';
+    }else if(tab==='reports'){
+      el.innerHTML='<div class="dash-heading"><div><h2>Trust & safety reports</h2><p>Resolve reports after reviewing the reported content.</p></div><span class="count-badge">'+d.reports.length+' open</span></div>'+(d.reports.map(r=>'<article class="submission-card"><div class="submission-top"><h3>'+esc(r.target_type)+' #'+r.target_id+'</h3><span class="status-pill pending">Open</span></div><p>'+esc(r.reason)+'</p><span class="muted small">Reported by '+esc(r.reporter)+' · '+date(r.created_at)+'</span><div class="row-actions"><button class="btn btn-outline" data-resolvereport="'+r.id+'">Mark resolved</button>'+(r.target_type==='post'?'<button class="btn btn-danger" data-deletepost="'+r.target_id+'">Remove post</button>':'')+'</div></article>').join('')||empty('No open reports','Your moderation inbox is clear.'));
+    }else{
+      el.innerHTML='<div class="dash-heading"><div><h2>Community moderation</h2><p>Review public posts and remove content that violates the rules.</p></div></div>'+(d.recentPosts.map(p=>'<article class="submission-card"><div class="submission-top"><h3>'+esc(p.username)+'</h3><span class="muted small">'+date(p.created_at)+'</span></div><p>'+esc(p.body)+'</p><button class="btn btn-danger" data-deletepost="'+p.id+'">Remove post</button></article>').join('')||empty('No community posts','Nothing to moderate yet.'));
+    }
+  }catch(e){el.innerHTML=empty('Owner data unavailable',esc(e.message))}
+}
+function ownerBotRow(b){
+  return '<article class="submission-card"><div class="submission-top"><div><h3>'+esc(b.name)+'</h3><span class="muted small">by '+esc(b.developer_name)+' · '+esc(b.developer_email||'')+'</span></div><span class="status-pill '+esc(b.status)+'">'+esc(b.status)+'</span></div><p>'+esc(b.description||'')+'</p><div class="admin-meta"><span>'+esc(b.category)+'</span><a href="'+esc(b.access_url)+'" target="_blank" rel="noopener noreferrer">Access URL ↗</a>'+(b.github_url?'<a href="'+esc(b.github_url)+'" target="_blank" rel="noopener noreferrer">GitHub ↗</a>':'')+'</div><div class="row-actions">'+(b.status!=='approved'?'<button class="btn btn-primary" data-review="'+b.id+':approved">Approve & publish</button>':'<button class="btn btn-outline" data-review="'+b.id+':removed">Unpublish</button>')+(b.status!=='rejected'?'<button class="btn btn-danger" data-review="'+b.id+':rejected">Reject</button>':'')+'<button class="btn btn-outline" data-feature="'+b.id+':'+(b.featured?0:1)+'">'+(b.featured?'★ Unfeature':'☆ Feature')+'</button></div></article>';
+}
 function modal(title,content){
-  modalRoot.innerHTML='<div class="modal-backdrop"><section class="modal"><button class="modal-x" data-close>×</button><div class="eyebrow">BOTVERSE ACCOUNT</div><h2>'+title+'</h2><div id="modalNotice"></div>'+content+'</section></div>';
+  modalRoot.innerHTML='<div class="modal-backdrop"><section class="modal"><button class="modal-x" data-close aria-label="Close">×</button><div class="eyebrow">BOTVERSE SECURE WORKSPACE</div><h2>'+title+'</h2><div id="modalNotice"></div>'+content+'</section></div>';
 }
-function closeModal(){ modalRoot.innerHTML=''; }
-
+function closeModal(){modalRoot.innerHTML=''}
+function authModal(mode){
+  const reg=mode==='register';
+  modal(reg?'Create your developer account':'Welcome back','<form id="authForm">'+(reg?'<div class="form-row"><label>Username</label><input class="input" name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+"></div>':'')+'<div class="form-row"><label>Email</label><input class="input" name="email" type="email" required autocomplete="email"></div><div class="form-row"><label>Password</label><input class="input" name="password" type="password" required minlength="10" autocomplete="'+(reg?'new-password':'current-password')+'"></div><button class="btn btn-primary btn-full">'+(reg?'Create account':'Sign in')+'</button></form><p class="modal-switch">'+(reg?'Already registered?':'New to BOTVERSE?')+' <button class="link-button" data-action="'+(reg?'login':'register')+'">'+(reg?'Sign in':'Create account')+'</button></p>');
+  $('#authForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;btn.disabled=true;try{const d=await api(reg?'/register':'/login',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});me=d.user;closeModal();account();toast(reg?'Account created. Welcome to BOTVERSE.':'Signed in successfully.','success');go('dashboard')}catch(err){$('#modalNotice').innerHTML='<div class="inline-error">'+esc(err.message)+'</div>';btn.disabled=false}}
+}
 function submitModal(){
   if(!me){authModal('login');return}
-  modal('Submit your bot',
-    '<p class="modal-intro">Your listing enters the review queue. It becomes public only after the BOTVERSE owner approves it.</p>'
-    +'<form id="botForm"><div class="form-row"><label>Bot name *</label><input class="input" name="name" required maxlength="60" placeholder="e.g FACELESS X MD"></div>'
-    +'<div class="form-row"><label>Bot logo URL (optional)</label><input class="input" name="logo_url" placeholder="https://…"></div>'
-    +'<div class="form-row"><label>Short description *</label><textarea class="input" name="description" required maxlength="500" placeholder="What does your bot do?"></textarea></div>'
-    +'<div class="form-row"><label>Features (optional)</label><textarea class="input" name="features" maxlength="500" placeholder="AI, music, games, group tools…"></textarea></div>'
-    +'<div class="form-grid"><div class="form-row"><label>Pair / Access URL *</label><input class="input" name="access_url" required placeholder="https://your-pair-site.com"></div>'
-    +'<div class="form-row"><label>GitHub repo (optional - skip if none)</label><input class="input" name="github_url" placeholder="https://github.com/you/bot"></div></div>'
-    +'<div class="form-row"><label>Category</label><select class="input" name="category"><option>WhatsApp</option><option>Telegram</option><option>Discord</option><option>AI</option><option>Other</option></select></div>'
-    +'<button class="btn btn-primary btn-full" type="submit">Submit for approval</button></form>');
-  $('#botForm').onsubmit=async e=>{
-    e.preventDefault();
-    const btn=e.submitter; btn.disabled=true; btn.textContent='Submitting…';
-    try{
-      const body=Object.fromEntries(new FormData(e.target));
-      await api('/bots',{method:'POST',body:JSON.stringify(body)});
-      closeModal(); toast('Bot submitted! Waiting for owner approval.','success');
-      if(me) dashboard();
-    }catch(err){
-      const n=$('#modalNotice'); if(n) n.innerHTML='<div class="inline-error">'+esc(err.message)+'</div>';
-      btn.disabled=false; btn.textContent='Submit for approval';
-    }
-  };
+  modal('Publish a bot','<p class="modal-intro">Complete listing information. Your submission is stored in the database and enters the owner review queue.</p><form id="botForm"><div class="form-row"><label>Bot name *</label><input class="input" name="name" required maxlength="60"></div><div class="form-row"><label>Description * (20–3000 characters)</label><textarea class="input" name="description" required minlength="20" maxlength="3000"></textarea></div><div class="form-grid"><div class="form-row"><label>Category</label><select class="input" name="category"><option>WhatsApp</option><option>Telegram</option><option>Discord</option><option>AI</option><option>Other</option></select></div><div class="form-row"><label>Logo URL (optional)</label><input class="input" name="logo_url" type="url"></div><div class="form-row full"><label>Bot access / pairing URL *</label><input class="input" name="access_url" type="url" required></div><div class="form-row full"><label>GitHub repository (optional)</label><input class="input" name="github_url" type="url"></div><div class="form-row full"><label>Features</label><textarea class="input" name="features" maxlength="1000"></textarea></div></div><button class="btn btn-primary btn-full">Submit for owner review</button></form>');
+  $('#botForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;btn.disabled=true;try{const d=await api('/bots',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});closeModal();toast(d.message||'Listing submitted.','success');botFilter='pending';go('dashboard');showDashTab('bots')}catch(err){$('#modalNotice').innerHTML='<div class="inline-error">'+esc(err.message)+'</div>';btn.disabled=false}}
 }
-
 function reportModal(target){
-  if(!me){authModal('login');return}
-  const [type,id]=String(target).split(':');
-  modal('Report listing','<p class="modal-intro">Tell the owner why this '+esc(type)+' should be reviewed.</p><form id="reportForm"><div class="form-row"><label>Reason</label><textarea class="input" name="reason" required maxlength="300" placeholder="Broken link, scam, spam…"></textarea></div><button class="btn btn-danger btn-full">Send report</button></form>');
-  $('#reportForm').onsubmit=async e=>{
-    e.preventDefault();
-    try{
-      const body=Object.fromEntries(new FormData(e.target));
-      await api('/reports',{method:'POST',body:JSON.stringify({target_type:type,target_id:id,reason:body.reason})});
-      closeModal(); toast('Report sent. Owner will review it.','success');
-    }catch(err){ toast(err.message,'error') }
-  };
+  if(!me){authModal('login');return}const [type,id]=target.split(':');
+  modal('Report content','<form id="reportForm"><div class="form-row"><label>Reason for report</label><textarea class="input" name="reason" required minlength="5" maxlength="500" placeholder="Explain the issue…"></textarea></div><button class="btn btn-danger btn-full">Send report</button></form>');
+  $('#reportForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;btn.disabled=true;try{await api('/report',{method:'POST',body:JSON.stringify({target_type:type,target_id:Number(id),reason:new FormData(e.target).get('reason')})});closeModal();toast('Report sent to the owner.','success')}catch(err){fail(err);btn.disabled=false}}
 }
-
-async function loadComments(postId, container){
-  try{
-    const d=await api('/community/'+postId+'/comments');
-    container.innerHTML = (d.comments||[]).map(c=>'<div class="comment"><b>'+esc(c.username)+'</b> — '+esc(c.body)+'</div>').join('') || '<div class="comment muted">No comments yet.</div>';
-  }catch(e){ container.innerHTML='<div class="comment">Could not load comments.</div>' }
+async function actReview(id,status){
+  let reason='';if(status==='rejected'){reason=prompt('Give the developer a reason for rejection:')||''}
+  try{await api('/admin/bots/'+id,{method:'PATCH',body:JSON.stringify({status,reason})});toast(status==='approved'?'Bot approved and published.':status==='removed'?'Bot unpublished.':'Bot rejected.','success');showOwnerTab(ownerTab)}catch(e){fail(e)}
 }
-
-// GLOBAL CLICK HANDLER - THIS WAS MISSING
-document.addEventListener('click', async e=>{
-  const closeBtn = e.target.closest('[data-close]');
-  if(closeBtn){ closeModal(); return; }
-  if(e.target.classList.contains('modal-backdrop')){ closeModal(); return; }
-
-  const menuBtn = e.target.closest('.mobile-menu');
-  if(menuBtn){ $('#nav')?.classList.toggle('open'); return; }
-
-  const pageBtn = e.target.closest('[data-page]');
-  if(pageBtn){ go(pageBtn.dataset.page); return; }
-
-  const tabBtn = e.target.closest('[data-tab]');
-  if(tabBtn){ showDashTab(tabBtn.dataset.tab); return; }
-
-  const filterBtn = e.target.closest('[data-filter]');
-  if(filterBtn){ activeTab = filterBtn.dataset.filter; showDashTab('bots'); return; }
-
-  const botBtn = e.target.closest('[data-bot]');
-  if(botBtn){ detail(botBtn.dataset.bot); return; }
-
-  const actionBtn = e.target.closest('[data-action]');
-  if(actionBtn){
-    const a = actionBtn.dataset.action;
-    if(a==='auth') authModal('login');
-    else if(a==='register') authModal('register');
-    else if(a==='submitbot') submitModal();
-    else if(a==='post'){
-      if(!me){authModal('login');return}
-      const ta=$('#newPost'); const body=ta?.value.trim();
-      if(!body){toast('Write something first.','error');return}
-      try{ await api('/community',{method:'POST',body:JSON.stringify({body})}); toast('Post published!','success'); community(); }catch(err){toast(err.message,'error')}
-      return;
-    }
-    else if(a==='saveprofile'){
-      try{ await api('/me',{method:'PUT',body:JSON.stringify({bio:$('#bio')?.value||'',github:$('#github')?.value||'',avatar:$('#avatar')?.value||''})}); toast('Profile saved!','success'); }catch(err){toast(err.message,'error')}
-      return;
-    }
-    else if(a==='logout'){
-      try{ await api('/logout',{method:'POST',body:'{}'}); }catch{}
-      me=null; account(); toast('Logged out.'); go('home'); return;
-    }
+document.addEventListener('click',async e=>{
+  const t=e.target.closest('button,a');if(!t)return;
+  if(t.hasAttribute('data-close')){closeModal();return}
+  if(t.classList.contains('modal-backdrop')){closeModal();return}
+  if(t.dataset.page){e.preventDefault();go(t.dataset.page);return}
+  if(t.dataset.dashtab){showDashTab(t.dataset.dashtab);return}
+  if(t.dataset.ownertab){showOwnerTab(t.dataset.ownertab);return}
+  if(t.dataset.botfilter){botFilter=t.dataset.botfilter;showDashTab('bots');return}
+  if(t.dataset.ownerfilter){botFilter=t.dataset.ownerfilter;showOwnerTab('bots');return}
+  if(t.dataset.bot){detail(t.dataset.bot);return}
+  if(t.dataset.action){
+    const a=t.dataset.action;
+    if(a==='login')authModal('login');
+    else if(a==='register')authModal('register');
+    else if(a==='submit')submitModal();
+    else if(a==='logout'){try{await api('/logout',{method:'POST',body:'{}'})}catch{}me=null;account();toast('Signed out.');go('home')}
+    else if(a==='markread'){try{await api('/notifications/read',{method:'POST',body:'{}'});showDashTab('notifications')}catch(err){fail(err)}}
+    else if(a==='refreshowner')showOwnerTab(ownerTab);
     return;
   }
-
-  const likeBot = e.target.closest('[data-likebot]');
-  if(likeBot){
-    if(!me){authModal('login');return}
-    try{
-      const d=await api('/bots/'+likeBot.dataset.likebot+'/like',{method:'POST',body:'{}'});
-      toast(d.liked?'Liked!':'Like removed.','success');
-      detail(likeBot.dataset.likebot);
-    }catch(err){toast(err.message,'error')}
-    return;
-  }
-
-  const likePost = e.target.closest('[data-likepost]');
-  if(likePost){
-    if(!me){authModal('login');return}
-    try{ await api('/community/'+likePost.dataset.likepost+'/like',{method:'POST',body:'{}'}); community(); }catch(err){toast(err.message,'error')}
-    return;
-  }
-
-  const cBtn = e.target.closest('[data-comments]');
-  if(cBtn){
-    const id=cBtn.dataset.comments;
-    const form=document.querySelector('[data-commentform="'+id+'"]');
-    const box=$('#comments-'+id);
-    if(form) form.style.display = form.style.display==='none'?'flex':'none';
-    if(box && !openComments.has(id)){ openComments.add(id); loadComments(id, box); }
-    return;
-  }
-
-  const rep = e.target.closest('[data-report]');
-  if(rep){ reportModal(rep.dataset.report); return; }
-
-  const delPost = e.target.closest('[data-deletepost]');
-  if(delPost){
-    if(!confirm('Remove this post?')) return;
-    try{ await api('/community/'+delPost.dataset.deletepost,{method:'DELETE'}); toast('Post removed.','success'); community(); }catch(err){toast(err.message,'error')}
-    return;
-  }
-
-  const rev = e.target.closest('[data-review]');
-  if(rev){
-    const [id,status]=rev.dataset.review.split(':');
-    let reason='';
-    if(status==='rejected'){ reason = prompt('Rejection reason (optional):') || ''; }
-    try{ await api('/admin/bots/'+id+'/review',{method:'POST',body:JSON.stringify({status,rejection_reason:reason})}); toast(status==='approved'?'Bot approved and published!':'Bot rejected.','success'); admin(); }catch(err){toast(err.message,'error')}
-    return;
-  }
-
-  const resRep = e.target.closest('[data-resolvereport]');
-  if(resRep){
-    try{ await api('/admin/reports/'+resRep.dataset.resolvereport+'/resolve',{method:'POST',body:'{}'}); toast('Report resolved.','success'); admin(); }catch(err){toast(err.message,'error')}
-    return;
-  }
-
-  const sus = e.target.closest('[data-suspend]');
-  if(sus){
-    const [id,val]=sus.dataset.suspend.split(':');
-    try{ await api('/admin/users/'+id+'/suspend',{method:'POST',body:JSON.stringify({suspended:val==='1'})}); toast('User updated.','success'); admin(); }catch(err){toast(err.message,'error')}
-    return;
-  }
+  if(t.dataset.editbot){try{await editBot(t.dataset.editbot)}catch(err){fail(err)}return}
+  if(t.dataset.deletebot){if(!confirm('Delete this pending or rejected listing?'))return;try{await api('/dashboard/bots/'+t.dataset.deletebot,{method:'DELETE'});toast('Listing deleted.','success');showDashTab('bots')}catch(err){fail(err)}return}
+  if(t.dataset.openbot){window.open(t.dataset.openbot,'_blank','noopener');return}
+  if(t.dataset.likebot){if(!me){authModal('login');return}try{await api('/bots/'+t.dataset.likebot+'/like',{method:'POST',body:'{}'});detail(t.dataset.likebot)}catch(err){fail(err)}return}
+  if(t.dataset.likepost){if(!me){authModal('login');return}try{await api('/community/'+t.dataset.likepost+'/like',{method:'POST',body:'{}'});community()}catch(err){fail(err)}return}
+  if(t.dataset.comments){const f=document.querySelector('[data-commentform="'+t.dataset.comments+'"]');if(f)f.classList.toggle('comment-form-open');return}
+  if(t.dataset.report){reportModal(t.dataset.report);return}
+  if(t.dataset.review){const [id,status]=t.dataset.review.split(':');actReview(id,status);return}
+  if(t.dataset.feature){const [id,v]=t.dataset.feature.split(':');try{await api('/admin/bots/'+id+'/feature',{method:'PATCH',body:JSON.stringify({featured:v==='1'})});toast('Featured status updated.','success');showOwnerTab(ownerTab)}catch(err){fail(err)}return}
+  if(t.dataset.resolvereport){try{await api('/admin/reports/'+t.dataset.resolvereport,{method:'PATCH',body:'{}'});toast('Report resolved.','success');showOwnerTab('reports')}catch(err){fail(err)}return}
+  if(t.dataset.suspend){const [id,v]=t.dataset.suspend.split(':');try{await api('/admin/users/'+id,{method:'PATCH',body:JSON.stringify({suspended:v==='1'})});toast('Member account updated.','success');showOwnerTab('users')}catch(err){fail(err)}return}
+  if(t.dataset.deletepost){if(!confirm('Permanently remove this community post?'))return;try{await api('/admin/posts/'+t.dataset.deletepost,{method:'DELETE'});toast('Post removed.','success');showOwnerTab(ownerTab)}catch(err){fail(err)}return}
 });
-
-// Comment forms
-document.addEventListener('submit', async e=>{
-  const f=e.target.closest('[data-commentform]');
-  if(!f) return;
-  e.preventDefault();
-  if(!me){authModal('login');return}
-  const id=f.dataset.commentform;
-  const input=f.querySelector('input[name="comment"]');
-  const body=input?.value.trim(); if(!body) return;
-  try{ await api('/community/'+id+'/comments',{method:'POST',body:JSON.stringify({body})}); input.value=''; const box=$('#comments-'+id); if(box) loadComments(id,box); toast('Comment added!','success'); }catch(err){toast(err.message,'error')}
+document.addEventListener('submit',async e=>{
+  const f=e.target;
+  if(f.id==='profileForm'){e.preventDefault();const btn=e.submitter;btn.disabled=true;try{const body=Object.fromEntries(new FormData(f));const d=await api('/profile',{method:'PATCH',body:JSON.stringify(body)});me={...me,...d.user};account();toast('Profile updated.','success')}catch(err){fail(err)}finally{btn.disabled=false}return}
+  if(f.id==='postForm'){e.preventDefault();if(!me){authModal('login');return}const btn=e.submitter;btn.disabled=true;try{await api('/community',{method:'POST',body:JSON.stringify({body:new FormData(f).get('body')})});toast('Post published.','success');community()}catch(err){fail(err);btn.disabled=false}return}
+  if(f.dataset.commentform!==undefined){e.preventDefault();if(!me){authModal('login');return}const btn=e.submitter;btn.disabled=true;try{await api('/community/'+f.dataset.commentform+'/comments',{method:'POST',body:JSON.stringify({body:new FormData(f).get('body')})});toast('Comment added.','success');community()}catch(err){fail(err);btn.disabled=false}}
 });
-
-// Init
-(async()=>{
-  try{ const d=await api('/me'); me=d.user||null; }catch{ me=null; }
-  account();
-  home();
-})();
+document.addEventListener('click',e=>{if(e.target.classList.contains('modal-backdrop'))closeModal()});
+$('#menuToggle')?.addEventListener('click',()=>$('#nav')?.classList.toggle('open'));
+(async()=>{try{const d=await api('/me');me=d.user||null}catch{me=null}account();const y=$('#year');if(y)y.textContent=new Date().getFullYear();home()})();
