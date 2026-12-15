@@ -13,15 +13,68 @@
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+<div class="ambient ambient-one" aria-hidden="true"></div>
+<div class="ambient ambient-two" aria-hidden="true"></div>
+
 <header class="topbar">
-<a class="brand" href="#" data-page="home"><span class="brand-icon">B</span><span>BOT<span class="brand-accent">VERSE</span></span></a>
-<button class="mobile-menu" id="menuToggle" aria-label="Toggle menu">☰</button>
-<nav id="nav"><a href="#" data-page="home">Overview</a><a href="#" data-page="store">Explore bots</a><a href="#" data-page="community">Community</a><a href="#" data-page="dashboard">Dashboard</a></nav>
-<div class="account" id="account"><button class="btn btn-quiet" data-action="auth">Sign in</button><button class="btn btn-primary" data-action="register">Join BOTVERSE</button></div>
+  <a class="brand" href="#" data-page="home" aria-label="BOTVERSE Home">
+    <span class="brand-icon">B</span>
+    <span>BOT<span class="brand-accent">VERSE</span></span>
+  </a>
+
+  <button class="mobile-menu" id="menuToggle" aria-label="Toggle menu" aria-expanded="false">☰</button>
+
+  <nav id="nav" aria-label="Main navigation">
+    <a href="#" data-page="home">Overview</a>
+    <a href="#" data-page="store">Explore bots</a>
+    <a href="#" data-page="community">Community</a>
+    <a href="#" data-page="dashboard">Dashboard</a>
+  </nav>
+
+  <div class="account" id="account">
+    <button class="btn btn-quiet" data-action="auth">Sign in</button>
+    <button class="btn btn-primary" data-action="register">Join BOTVERSE</button>
+  </div>
 </header>
-<main id="app"><div class="boot"><span class="loader"></span> Preparing BOTVERSE…</div></main>
+
+<main id="app">
+  <div class="boot"><span class="loader"></span> Preparing BOTVERSE…</div>
+  <noscript><div class="empty-state"><h3>JavaScript is needed</h3><p>Please enable JavaScript to use BOTVERSE.</p></div></noscript>
+</main>
+
 <div id="modalRoot"></div>
-<footer><a class="brand" href="#" data-page="home"><span class="brand-icon">B</span><span>BOT<span class="brand-accent">VERSE</span></span></a><span>One home for every bot.</span><span>© <span id="year"></span> BOTVERSE</span></footer>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<footer>
+  <a class="brand" href="#" data-page="home">
+    <span class="brand-icon">B</span>
+    <span>BOT<span class="brand-accent">VERSE</span></span>
+  </a>
+  <span>One home for every bot.</span>
+  <span>© <span id="year"></span> BOTVERSE</span>
+</footer>
+
+<script>
+  // Footer year + mobile menu - works even if app.js is slow
+  document.getElementById('year').textContent = new Date().getFullYear();
+  document.getElementById('menuToggle').addEventListener('click', function(){
+    var nav = document.getElementById('nav');
+    var isOpen = nav.classList.toggle('open');
+    this.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  });
+  // Close menu when you click a nav link
+  document.getElementById('nav').addEventListener('click', function(e){
+    if(e.target.closest('[data-page]')){
+      this.classList.remove('open');
+      document.getElementById('menuToggle').setAttribute('aria-expanded','false');
+    }
+  });
+  // Prevent # links from jumping to top
+  document.addEventListener('click', function(e){
+    var link = e.target.closest('a[href="#"]');
+    if(link) e.preventDefault();
+  });
+</script>
 <script src="/app.js" defer></script>
-</body></html>
+</body>
+</html>
